@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Let's paint the house!</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        :root {
+            /* 預設為黑白線條感 */
+            --roof-color: #ffffff;
+            --wall-color: #ffffff;
+            --door-color: #ffffff;
+            --window-color: #ffffff;
+            --bush-color: #ffffff;
+            --tree-color: #ffffff;
+            --stroke-color: #1f2937;
+            --stroke-width: 4px;
+        }
+
+        body {
+            font-family: 'Comic Sans MS', 'Chalkboard SE', sans-serif;
+            background-color: #f0f9ff;
+            touch-action: manipulation; /* 改善觸控體驗 */
+        }
+
+        /* SVG 樣式與動畫 */
+        svg .paintable {
+            transition: fill 0.8s ease-in-out;
+            stroke: var(--stroke-color);
+            stroke-width: var(--stroke-width);
+            stroke-linejoin: round;
+            stroke-linecap: round;
+        }
+        
+        .roof { fill: var(--roof-color); }
+        .wall { fill: var(--wall-color); }
+        .door { fill: var(--door-color); }
+        .window { fill: var(--window-color); }
+        .bush { fill: var(--bush-color); }
+        .tree { fill: var(--tree-color); }
+
+        /* 彩色屋特效動畫 */
+        @keyframes rainbow {
+            0% { fill: #ef4444; }
+            20% { fill: #eab308; }
+            40% { fill: #22c55e; }
+            60% { fill: #3b82f6; }
+            80% { fill: #a855f7; }
+            100% { fill: #ef4444; }
+        }
+        .rainbow-mode .roof { animation: rainbow 3s infinite linear; }
+        .rainbow-mode .wall { animation: rainbow 3s infinite linear; animation-delay: -1s; }
+        .rainbow-mode .door { animation: rainbow 3s infinite linear; animation-delay: -2s; }
+        .rainbow-mode .window { animation: rainbow 3s infinite linear; animation-delay: -0.5s; }
+        .rainbow-mode .bush { animation: rainbow 3s infinite linear; animation-delay: -1.5s; }
+        .rainbow-mode .tree { animation: rainbow 3s infinite linear; animation-delay: -2.5s; }
+
+        /* 麥克風動畫 */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 15px rgba(59, 130, 246, 0); }
+            100% { transform: scale(0.9); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+        
+        @keyframes blink-error {
+            0%, 100% { background-color: #ef4444; transform: scale(1); }
+            50% { background-color: #fca5a5; transform: scale(1.1); }
+        }
+
+        .listening {
+            animation: pulse-ring 1.5s infinite;
+            background-color: #3b82f6 !important;
+        }
+
+        .error-blink {
+            animation: blink-error 0.5s ease-in-out 3;
+        }
+
+        /* Try Again 彈跳提示 */
+        #try-again-msg {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+        }
+        #try-again-msg.show {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* 單字卡 (Word Bank) 樣式 */
+        .word-card {
+            background-color: white;
+            border: 2px dashed #d1d5db; /* 灰色虛線邊框 */
+            color: #374151; /* 深灰色字體，無顏色提示 */
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            line-height: 1.1;
+            width: 100%;
+            border-radius: 0.75rem;
+            padding: 0.25rem 0.125rem;
+            font-size: 0.7rem; /* 手機小字體 */
+            min-height: 2.25rem;
+            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+            word-break: break-word;
+        }
+        @media (min-width: 640px) {
+            .word-card {
+                border-radius: 1rem;
+                padding: 0.5rem;
+                font-size: 0.9rem; /* 平板字體 */
+                min-height: 2.75rem;
+            }
+        }
+        @media (min-width: 768px) {
+            .word-card {
+                border-radius: 1rem;
+                font-size: 1rem; /* 電腦字體 */
+                min-height: 3rem;
+            }
+        }
+    </style>
+</head>
+<body class="h-[100dvh] w-screen flex flex-col items-center justify-between p-0 sm:p-1 overflow-hidden">
+
+    <!-- 標題區 (稍微縮小字體與頂部留白) -->
+    <header class="shrink-0 text-center mt-1">
+        <h1 class="text-xl md:text-2xl font-bold text-gray-800 tracking-wide drop-shadow-md">Let's paint the house!</h1>
+    </header>
+
+    <!-- Try Again 提示框 -->
+    <div id="try-again-msg" class="absolute top-10 sm:top-12 bg-yellow-300 text-yellow-800 px-4 py-2 rounded-full font-bold text-base sm:text-lg shadow-lg flex items-center gap-2 pointer-events-none z-10">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 sm:h-8 sm:w-8" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM7 9a1 1 0 100-2 1 1 0 000 2zm7-1a1 1 0 11-2 0 1 1 0 012 0zm-.464 5.535a1 1 0 10-1.415-1.414 3 3 0 01-4.242 0 1 1 0 00-1.415 1.414 5 5 0 007.072 0z" clip-rule="evenodd" />
+        </svg>
+        Oops! Try again!
+    </div>
+
+    <!-- 房子 SVG 畫布 與 兩側 Word Bank (放寬 max-w-7xl，縮小 gap) -->
+    <main class="w-full max-w-7xl flex-1 min-h-0 flex flex-row items-center justify-between gap-1 sm:gap-2 relative px-1 sm:px-2">
+        
+        <!-- 左側 Word Bank (稍微縮窄寬度) -->
+        <div class="flex flex-col justify-evenly h-full shrink-0 w-[4rem] sm:w-[5.5rem] md:w-[7.5rem] py-1">
+            <div class="word-card">red</div>
+            <div class="word-card">blue</div>
+            <div class="word-card">green</div>
+            <div class="word-card">yellow</div>
+            <div class="word-card">pink</div>
+            <div class="word-card">purple</div>
+            <div class="word-card">orange</div>
+        </div>
+
+        <!-- 房子主體 (自動填滿中間空間) -->
+        <div class="flex-1 min-w-0 h-full flex items-center justify-center relative">
+            <svg id="house-svg" viewBox="0 0 400 300" class="w-full h-full max-h-full drop-shadow-xl" xmlns="http://www.w3.org/2000/svg">
+                <!-- 背景與圍欄 -->
+                <path class="paintable stroke-current" d="M10,280 L390,280" style="stroke-width: 6px;"/>
+                <g class="paintable roof"> <!-- 簡化圍欄 -->
+                    <rect x="30" y="240" width="10" height="40" fill="white" class="paintable stroke-current"/>
+                    <rect x="70" y="240" width="10" height="40" fill="white" class="paintable stroke-current"/>
+                    <path d="M20,255 L90,255" class="paintable stroke-current"/>
+                    
+                    <rect x="320" y="240" width="10" height="40" fill="white" class="paintable stroke-current"/>
+                    <rect x="360" y="240" width="10" height="40" fill="white" class="paintable stroke-current"/>
+                    <path d="M310,255 L380,255" class="paintable stroke-current"/>
+                </g>
+
+                <!-- 樹木 -->
+                <path class="paintable tree" d="M40,250 Q30,120 70,100 Q110,80 120,130 Q150,160 110,200 Q90,270 70,280 Z" />
+                <path class="paintable roof" d="M70,200 L65,280 L85,280 Z" /> <!-- 樹幹 -->
+
+                <!-- 房子主體 -->
+                <!-- 牆壁 -->
+                <rect class="paintable wall" x="130" y="140" width="160" height="140" />
+                
+                <!-- 門 -->
+                <path class="paintable door" d="M230,280 L230,200 Q255,180 280,200 L280,280 Z" />
+                <circle cx="270" cy="245" r="4" fill="var(--stroke-color)" /> <!-- 門把 -->
+                <path d="M250,210 Q255,220 260,210 Q255,200 250,210 Z" fill="var(--stroke-color)" /> <!-- 門上愛心 -->
+
+                <!-- 窗戶 -->
+                <rect class="paintable window" x="150" y="170" width="60" height="50" rx="5" />
+                <path class="paintable stroke-current" d="M150,195 L210,195 M180,170 L180,220" />
+                <!-- 窗台與花朵 -->
+                <rect x="145" y="220" width="70" height="10" fill="white" class="paintable stroke-current"/>
+                <circle cx="160" cy="215" r="8" fill="white" class="paintable stroke-current"/>
+                <circle cx="180" cy="215" r="8" fill="white" class="paintable stroke-current"/>
+                <circle cx="200" cy="215" r="8" fill="white" class="paintable stroke-current"/>
+
+                <!-- 屋頂 -->
+                <path class="paintable roof" d="M110,140 L210,50 L310,140 Z" />
+                <!-- 煙囪 -->
+                <rect class="paintable roof" x="260" y="50" width="20" height="40" />
+                <rect class="paintable roof" x="255" y="40" width="30" height="10" />
+                
+                <!-- 屋頂閣樓小窗 -->
+                <circle class="paintable window" cx="210" cy="100" r="15" />
+                <path class="paintable stroke-current" d="M195,100 L225,100 M210,85 L210,115" />
+
+                <!-- 草叢 (Bushes) -->
+                <path class="paintable bush" d="M120,280 Q120,250 150,250 Q170,230 190,250 Q210,230 230,260 Q240,280 230,280 Z" />
+                <path class="paintable bush" d="M280,280 Q290,250 310,260 Q330,240 350,260 Q360,280 350,280 Z" />
+                
+                <!-- 小路 -->
+                <path d="M230,280 Q240,300 210,320 M280,280 Q290,300 270,320" class="paintable stroke-current" fill="none"/>
+            </svg>
+        </div>
+
+        <!-- 右側 Word Bank (稍微縮窄寬度) -->
+        <div class="flex flex-col justify-evenly h-full shrink-0 w-[4rem] sm:w-[5.5rem] md:w-[7.5rem] py-1">
+            <div class="word-card">brown</div>
+            <div class="word-card">black</div>
+            <div class="word-card">white</div>
+            <div class="word-card">grey</div>
+            <div class="word-card">indigo</div>
+            <div class="word-card">all the colors</div>
+        </div>
+
+    </main>
+
+    <!-- 句子與按鈕區塊 (縮減 padding 與 gap 以節省高度) -->
+    <footer class="shrink-0 w-full max-w-3xl flex flex-col items-center gap-1 sm:gap-2 mb-1 px-2">
+        <!-- 句型提示 -->
+        <div class="bg-white px-3 py-1 sm:px-5 sm:py-2 rounded-2xl shadow-md border-2 border-dashed border-gray-300 w-fit text-center">
+            <p class="text-lg sm:text-xl md:text-2xl font-medium text-gray-700 whitespace-nowrap">
+                This is my house and I like <span id="color-word" class="font-bold text-gray-900 border-b-4 border-gray-400 inline-block min-w-[60px] sm:min-w-[80px] pb-1">_____</span>!
+            </p>
+        </div>
+
+        <!-- 麥克風按鈕 (稍微縮小) -->
+        <button id="mic-btn" class="bg-red-500 hover:bg-red-600 text-white rounded-full p-2 sm:p-3 shadow-xl transition-all duration-300 transform hover:scale-105 active:scale-95 focus:outline-none flex items-center justify-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 sm:h-7 sm:w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+            </svg>
+            <span class="text-sm sm:text-base font-bold hidden md:inline">Tap to Speak</span>
+        </button>
+        <p id="status-text" class="text-[10px] sm:text-xs text-gray-500 font-medium text-center">Click the microphone and say a color!</p>
+    </footer>
+
+    <script>
+        // 色彩主題設定 (搭配和諧的深淺色系)
+        const colorPalettes = {
+            red: { roof: '#dc2626', wall: '#fee2e2', door: '#991b1b', window: '#fca5a5', bush: '#4ade80', tree: '#22c55e' },
+            blue: { roof: '#2563eb', wall: '#dbeafe', door: '#1e3a8a', window: '#93c5fd', bush: '#4ade80', tree: '#22c55e' },
+            green: { roof: '#16a34a', wall: '#dcfce7', door: '#14532d', window: '#86efac', bush: '#22c55e', tree: '#15803d' },
+            yellow: { roof: '#ca8a04', wall: '#fef9c3', door: '#713f12', window: '#fde047', bush: '#a3e635', tree: '#84cc16' },
+            pink: { roof: '#db2777', wall: '#fce7f3', door: '#831843', window: '#f9a8d4', bush: '#f472b6', tree: '#ec4899' },
+            purple: { roof: '#9333ea', wall: '#f3e8ff', door: '#581c87', window: '#d8b4fe', bush: '#c084fc', tree: '#a855f7' },
+            orange: { roof: '#ea580c', wall: '#ffedd5', door: '#7c2d12', window: '#fdba74', bush: '#fb923c', tree: '#f97316' },
+            brown: { roof: '#78350f', wall: '#fef3c7', door: '#451a03', window: '#d97706', bush: '#65a30d', tree: '#4d7c0f' },
+            black: { roof: '#1f2937', wall: '#e5e7eb', door: '#000000', window: '#9ca3af', bush: '#4b5563', tree: '#374151' },
+            white: { roof: '#f9fafb', wall: '#ffffff', door: '#e5e7eb', window: '#f3f4f6', bush: '#e2e8f0', tree: '#cbd5e1' },
+            grey: { roof: '#4b5563', wall: '#f3f4f6', door: '#1f2937', window: '#d1d5db', bush: '#94a3b8', tree: '#64748b' },
+            indigo: { roof: '#4f46e5', wall: '#e0e7ff', door: '#312e81', window: '#a5b4fc', bush: '#818cf8', tree: '#6366f1' }
+        };
+
+        const supportedColors = Object.keys(colorPalettes);
+        const allColorsTrigger = "all the colors";
+
+        // DOM 元素
+        const micBtn = document.getElementById('mic-btn');
+        const statusText = document.getElementById('status-text');
+        const colorWordSpan = document.getElementById('color-word');
+        const houseSvg = document.getElementById('house-svg');
+        const tryAgainMsg = document.getElementById('try-again-msg');
+        const rootStyles = document.documentElement.style;
+
+        // 語音辨識初始化
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'en-US';
+            recognition.interimResults = false;
+            recognition.maxAlternatives = 1;
+
+            recognition.onstart = () => {
+                micBtn.classList.add('listening');
+                micBtn.classList.remove('bg-red-500', 'hover:bg-red-600', 'error-blink');
+                statusText.textContent = "Listening... say a color!";
+                tryAgainMsg.classList.remove('show');
+            };
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript.toLowerCase();
+                console.log("聽到:", transcript);
+                
+                let matchedColor = null;
+
+                // 優先檢查 "all the colors"
+                if (transcript.includes(allColorsTrigger)) {
+                    matchedColor = allColorsTrigger;
+                } else {
+                    // 寬鬆比對：只要句子裡包含支援的顏色單字即可
+                    for (let color of supportedColors) {
+                        if (transcript.includes(color)) {
+                            matchedColor = color;
+                            break;
+                        }
+                    }
+                }
+
+                if (matchedColor) {
+                    applyColor(matchedColor);
+                } else {
+                    showError();
+                }
+            };
+
+            recognition.onspeechend = () => {
+                recognition.stop();
+                micBtn.classList.remove('listening');
+                statusText.textContent = "Click the microphone and say a color!";
+            };
+
+            recognition.onerror = (event) => {
+                console.error("語音辨識錯誤:", event.error);
+                recognition.stop();
+                
+                // 針對麥克風權限被拒絕的特別提示
+                if (event.error === 'not-allowed') {
+                    statusText.innerHTML = "⚠️ Please allow microphone access! (請允許麥克風權限)";
+                    statusText.classList.add('text-red-500');
+                    micBtn.classList.remove('listening', 'error-blink');
+                    return;
+                }
+                showError();
+            };
+        } else {
+            // 瀏覽器不支援
+            // 偵測是否為 iOS/iPadOS 設備 (iPadOS 13+ 會偽裝成 MacIntel，需加入 touch 偵測)
+            const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            if (isIOS) {
+                statusText.innerHTML = "⚠️ Apple 裝置請務必使用 <b>Safari</b> 瀏覽器開啟喔！<br><span class='text-sm'>(Chrome 或 LINE 等內建瀏覽器不支援麥克風)</span>";
+            } else {
+                statusText.innerHTML = "⚠️ Your browser doesn't support Web Speech API. <br>Please use Google Chrome.";
+            }
+            statusText.classList.add('text-red-500');
+            micBtn.disabled = true;
+            micBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        }
+
+        // 點擊麥克風
+        micBtn.addEventListener('click', () => {
+            if (recognition) {
+                try {
+                    // 每次點擊確保重置錯誤文字狀態，解決 iOS 偶發卡死問題
+                    statusText.classList.remove('text-red-500');
+                    recognition.start();
+                } catch(e) {
+                    console.log("辨識已經在執行中或發生錯誤:", e);
+                    recognition.stop();
+                }
+            }
+        });
+
+        // 應用顏色到房子
+        function applyColor(color) {
+            // 處理 UI 文字
+            colorWordSpan.textContent = color;
+            colorWordSpan.style.color = color === allColorsTrigger ? '#ec4899' : (colorPalettes[color]?.roof || '#000');
+            
+            // 播放魔法音效
+            playMagicSound();
+
+            if (color === allColorsTrigger) {
+                houseSvg.classList.add('rainbow-mode');
+            } else {
+                houseSvg.classList.remove('rainbow-mode');
+                const palette = colorPalettes[color];
+                rootStyles.setProperty('--roof-color', palette.roof);
+                rootStyles.setProperty('--wall-color', palette.wall);
+                rootStyles.setProperty('--door-color', palette.door);
+                rootStyles.setProperty('--window-color', palette.window);
+                rootStyles.setProperty('--bush-color', palette.bush);
+                rootStyles.setProperty('--tree-color', palette.tree);
+            }
+
+            // 觸發撒花星星特效
+            triggerConfetti();
+            
+            // 恢復麥克風預設狀態
+            micBtn.classList.remove('listening', 'error-blink');
+            micBtn.classList.add('bg-red-500', 'hover:bg-red-600');
+            statusText.textContent = "Great job! Try another color!";
+        }
+
+        // 錯誤/沒聽到指定的顏色
+        function showError() {
+            micBtn.classList.remove('listening');
+            micBtn.classList.add('error-blink');
+            
+            // 顯示 Try Again 提示
+            tryAgainMsg.classList.add('show');
+            statusText.textContent = "I didn't hear a color. Please try again!";
+            
+            // 幾秒後隱藏提示
+            setTimeout(() => {
+                tryAgainMsg.classList.remove('show');
+                micBtn.classList.remove('error-blink');
+                micBtn.classList.add('bg-red-500', 'hover:bg-red-600');
+            }, 2500);
+        }
+
+        // Web Audio API 產生魔法音效 (無需外部資源)
+        function playMagicSound() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                
+                // 琶音和弦產生魔法感
+                const frequencies = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                
+                frequencies.forEach((freq, i) => {
+                    setTimeout(() => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+                        
+                        gain.gain.setValueAtTime(0, ctx.currentTime);
+                        gain.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 0.05);
+                        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+                        
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        
+                        osc.start();
+                        osc.stop(ctx.currentTime + 0.5);
+                    }, i * 100); // 每個音符延遲 100ms
+                });
+            } catch(e) {
+                console.log("音效播放失敗", e);
+            }
+        }
+
+        // 星星與紙屑特效
+        function triggerConfetti() {
+            const duration = 2000;
+            const end = Date.now() + duration;
+
+            (function frame() {
+                confetti({
+                    particleCount: 5,
+                    angle: 60,
+                    spread: 55,
+                    origin: { x: 0 },
+                    colors: ['#ffb000', '#ff3030', '#00ff00', '#0000ff']
+                });
+                confetti({
+                    particleCount: 5,
+                    angle: 120,
+                    spread: 55,
+                    origin: { x: 1 },
+                    colors: ['#ffb000', '#ff3030', '#00ff00', '#0000ff']
+                });
+
+                if (Date.now() < end) {
+                    requestAnimationFrame(frame);
+                }
+            }());
+        }
+    </script>
+</body>
+</html>
